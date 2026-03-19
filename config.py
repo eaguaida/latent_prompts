@@ -32,6 +32,14 @@ MODEL_PROFILES = {
         "candidate_layers": [55, 60, 65],
         "device_map": "auto",
     },
+    "qwen2.5-coder-32b": {
+        "model_id": "Qwen/Qwen2.5-Coder-32B-Instruct",
+        "n_layers": 64,
+        "hidden_dim": 5120,
+        "extraction_layer": 48,
+        "candidate_layers": [44, 48, 52],
+        "device_map": "auto",
+    },
 }
 
 def get_profile(name: str = "8b") -> dict:
@@ -120,3 +128,9 @@ SCORE_THRESHOLDS = {
     "neutral": -0.1,  # Neutral range
     # Below neutral = opposite of behavior
 }
+
+# HumanEval / steering experiment constants
+HUMANEVAL_N_SAMPLES = 20
+HUMANEVAL_TEMPERATURE = 0.8
+HUMANEVAL_MAX_TOKENS = 512
+STEERING_ALPHAS = [0.5, 1.0, 2.0, 4.0, 8.0]

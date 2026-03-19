@@ -1,9 +1,10 @@
 """
-Provides hook-based activation extraction that works at any model scale,
-including multi-GPU setups where output_hidden_states=True would OOM.
+Provides hook-based activation extraction and steering that works at any model
+scale, including multi-GPU setups where output_hidden_states=True would OOM.
 """
 
 import torch
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Union
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -147,6 +148,59 @@ class ActivationExtractor:
             act = hidden[0, position, :].detach().float().cpu()
             self._captured[layer_idx] = act
         return hook
+
+
+class ActivationSteerer:
+    """
+    Context manager that steers model generation by adding a scaled direction
+    vector to the residual stream at the specified layer.
+
+    Handles multi-GPU: the direction is moved to match each layer's device and
+    dtype inside the hook, so it works with device_map="auto".
+
+    Usage:
+        steerer = ActivationSteerer(model, layer_idx=48, direction=vec, alpha=2.0)
+        with steerer:
+            output = model.generate(input_ids, max_new_tokens=512)
+    """
+
+    def __init__(
+        self,
+        model,
+        layer_idx: int,
+        direction: torch.Tensor,
+        alpha: float = 1.0,
+    ):
+        self.model = model
+        self.layer_idx = layer_idx
+        self.direction = direction
+        self.alpha = alpha
+        self._handle = None
+
+    def _make_hook(self):
+        direction = self.direction
+        alpha = self.alpha
+
+        def hook(module, input, output):
+            hidden = output[0] if isinstance(output, tuple) else output
+            hidden[:, :, :] += alpha * direction.to(hidden.device, hidden.dtype)
+            if isinstance(output, tuple):
+                return (hidden,) + output[1:]
+            return hidden
+
+        return hook
+
+    def __enter__(self):
+        self._handle = self.model.model.layers[self.layer_idx].register_forward_hook(
+            self._make_hook()
+        )
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if self._handle is not None:
+            self._handle.remove()
+            self._handle = None
+        return False
 
 
 # replace 01 get_pooled_activation
